@@ -446,6 +446,8 @@ it, because the request is what marks the title.
 ( crontab -l 2>/dev/null; echo "*/10 * * * * $HOME/arr/scripts/kids-route.py >> $HOME/arr/scripts/kids-route.log 2>&1" ) | crontab -
 ```
 
+The full crontab this stack expects is listed in §18.
+
 ## 13. arr-dashboard — http://10.0.0.22:3000
 
 One UI over Radarr, Sonarr, Prowlarr, Lidarr, Plex and Seerr. Optional.
@@ -544,37 +546,129 @@ find /data/content/movies -name '*.mkv' -printf '%n %p\n' | head    # want 2, no
 ## 17. Maintainerr — http://10.0.0.22:6246
 
 Rule-based cleanup across Plex, Radarr/Sonarr and Seerr, and the closest thing
-to a delete button inside Plex.
+to a delete button inside Plex: add a title to the `Remove from Server`
+collection and it is deleted everywhere.
 
-Already configured, as recorded in `DECISIONS.md`. To rebuild from scratch:
+**Maintainerr has no authentication.** Anything that can reach port 6246 can
+delete your library. Bound to the LAN address only; do not proxy or forward it.
 
-1. Settings → store the Plex token **before** saving the Plex server block;
-   Maintainerr refuses the server settings otherwise
-   (`Authenticate with Plex before saving Plex server settings.`).
-   Plex is on the host netns, so the hostname is the LAN IP, not a container name.
-2. Radarr `http://gluetun:7878`, Sonarr `http://gluetun:8989`, Seerr
-   `http://seerr:5055` — all three sit behind gluetun's namespace or the bridge.
-3. For each library with content, create the Plex collection first by adding
-   one title to a new collection named `Remove from Server`.
-4. Create a rule group per library with **no rules**, `Custom collection` on,
-   custom collection name `Remove from Server`, action `Delete`,
-   `Take action after days` 0, and `forceSeerr` on.
-5. Run the rules once. The seed title is removed automatically, because
-   Maintainerr pushes its own (empty) membership out to the collection.
-6. Only then set the action to `Delete`. Anything sitting in an armed
-   collection is deleted at the next handler run.
+### Rebuild order
 
-Schedules are tightened from the defaults so this behaves like a button:
+The order matters more than the settings do. Each of these steps fails
+silently if taken out of turn — see `DECISIONS.md` for how each was found.
+
+1. **Plex token first, server block second.** `POST /api/settings/plex/token`
+   with the real token from `config/plex/.../Preferences.xml`, then save the
+   server settings. The other way round is refused with *"Authenticate with
+   Plex before saving Plex server settings."* Plex runs on the host netns, so
+   the hostname is the LAN IP, not a container name.
+
+2. **Connect the download managers.** Radarr `http://gluetun:7878`, Sonarr
+   `http://gluetun:8989` (both live in gluetun's namespace), Seerr
+   `http://seerr:5055` (bridge network).
+
+3. **Seed the Plex collection.** For each library, add any one title to a new
+   Plex collection named `Remove from Server`. A custom collection cannot be
+   created against a collection that does not exist — `POST /api/rules`
+   answers `500 Failed to create collection`. This is also why **Kids TV has
+   no collection**: the library is empty, so there is nothing to seed with.
+
+4. **Create the rule group**, one per library, with **no rules** so nothing is
+   ever added automatically:
+
+   ```
+   Custom collection        on
+   Custom collection name   Remove from Server
+   Take action after days   0
+   Action                   Do Nothing      <- not Delete, yet
+   forceSeerr               on
+   ```
+
+5. **Attach the *arr server.** `radarrSettingsId` for a movie collection,
+   `sonarrSettingsId` for a show one. The API leaves these `null` and gives no
+   warning. Without them the handler logs *"Couldn't utilize \*arr to find and
+   remove the media"*, falls back to asking Plex to delete, and that fails too
+   unless `allowMediaDeletion` is on. The feature looks wired up and deletes
+   nothing.
+
+6. **Run the rules once.** The seed title is removed automatically, because
+   Maintainerr pushes its own empty membership out to the collection.
+
+7. **Check `GET /api/collections/media/count` is `0`**, then set the action to
+   `Delete`. Anything left in an armed collection with `deleteAfterDays: 0` is
+   deleted at the next handler run, which is within ten minutes.
+
+### Anchors
+
+A collection that empties itself is invisible in Plex, and recreating it by
+name does not re-link it — Maintainerr stores the collection's **id**, not its
+name. So each collection keeps one permanent title, protected by a Maintainerr
+exclusion, which the handler drops rather than deletes. Verified against a live
+armed run: the anchor was absent from the delete list while nine other members
+were processed.
+
+Then hide the collection from the library view, leaving its items visible:
+
+```bash
+# -1 library default · 0 hide collection · 1 hide items · 2 show both
+curl -X PUT "http://10.0.0.22:32400/library/metadata/<ratingKey>/prefs?collectionMode=0" \
+     -H "X-Plex-Token: $PLEX_TOKEN"
+```
+
+The section-level `PUT /library/sections/{id}/all?type=18&collectionMode=0`
+reports success and changes nothing. It must be the collection's own `/prefs`,
+on which `GET` returns 404 even though `PUT` works.
+
+### Never round-trip the settings object
+
+`GET /api/settings` returns the Plex token and Seerr API key **masked**. Read
+them, edit a field, post it back, and you have overwritten both with their
+masks — and the write answers `Success`. Everything then fails with
+`Invalid API key` and an empty library list. Change secrets only through
+`POST /api/settings/plex/token` and `POST /api/settings/seerr`.
+
+### Schedules
+
+Tightened from the defaults of 8h/12h so this behaves like a button:
 
 ```
-rules handler      */5  * * * *
-collection handler */10 * * * *
+rules handler        */5  * * * *     notices what you added in Plex
+collection handler   */10 * * * *     runs the action on what is due
 ```
 
-`scripts/purge-now.py --apply` runs both immediately rather than waiting.
+That ten-minute window is also the only undo: take the title back out of the
+collection before the handler runs and nothing happens to it.
+
+By hand, in the UI, in this order — `Handle Collections` alone does not pick up
+something you just added in Plex:
+
+```
+Rules page       ->  Run Rules           (never deletes; safe any time)
+Collections page ->  Handle Collections  (this is the destructive one)
+```
+
+Or `scripts/purge-now.py --apply`, which does both and waits in between.
 
 Telemetry is off in the settings and forced off by `TELEMETRY: "off"` in the
-compose file.
+compose file, which overrides the stored value whatever it says.
+
+### Current state
+
+```
+lib 1  Films           plexId 1141  Delete  forceSeerr  radarrId 1   1 anchor
+lib 8  Kids Movies     plexId 1137  Delete  forceSeerr  radarrId 1   no anchor
+lib 2  TV Programmes   plexId 1138  Delete  forceSeerr  sonarrId 1   no anchor
+lib 9  Kids TV         none - library is empty, nothing to seed with
+```
+
+Only Films has an anchor, so only Films is reliably usable from Plex today.
+Kids Movies and TV Programmes need one title parking in each, plus an
+exclusion, before they will behave the same way.
+
+A show deleted this way is removed from Sonarr entirely, so **no future
+episodes**. To free the files but keep a show downloading, use action
+`Unmonitor and delete existing` (`arrAction: 2`) on a separate collection
+instead.
 
 ## 18. Housekeeping
 
@@ -600,6 +694,64 @@ standing order — delete a title and it is back within three minutes. This take
 entries off once the download has landed. Films clear when Radarr has a file,
 series when Sonarr has every aired episode. Owner's watchlist only; managed
 users keep their own and the server cannot see them.
+
+### The crontab
+
+Everything scheduled on the host. `misc-sort`, `reclaim` and `purge-now` are
+deliberately **not** scheduled — each deletes or relinks, and all three want a
+human to read the dry run first.
+
+```cron
+*/10 * * * * $HOME/arr/scripts/kids-route.py      >> $HOME/arr/scripts/kids-route.log 2>&1
+*/15 * * * * $HOME/arr/scripts/watchlist-prune.py --apply >> $HOME/arr/scripts/watchlist-prune.log 2>&1
+```
+
+Maintainerr runs its own two jobs internally, `*/5` and `*/10`; see §17.
+
+### Settings that are not in any file
+
+These live in the apps' own databases, so a rebuild has to set them by hand.
+They are each here because something broke without them:
+
+| App | Setting | Value | Why |
+|---|---|---|---|
+| Radarr | Unmonitor Deleted Movies | **on** | Off by default. A deleted film stayed monitored and was re-downloaded. Sonarr's equivalent was already on, which is why episodes stayed deleted and films did not. |
+| Sonarr | Unmonitor Deleted Episodes | on | Already on; listed so a rebuild matches. |
+| Radarr/Sonarr | Recycle Bin | empty | Deleted files go immediately rather than sitting on the same full disk. |
+| Plex | Allow media deletion | off | Left off deliberately. It is the backstop that stopped a misconfigured Maintainerr run deleting files without the *arr cleanup. |
+| Seerr | watchlist sync | on, per user | Drives the re-request loop; `watchlist-prune.py` is what keeps it honest. |
+
+Known and left alone, with reasoning in `DECISIONS.md`:
+
+- `torrentDelay = 0`, so a new film is often grabbed in 1080p minutes before
+  the 4K is published, then upgraded.
+- `4K + 1080p fallback` has `cutoff = Bluray-2160p`, so 34 of 90 films stay
+  under active upgrade search.
+- `downloadPropersAndRepacks = preferAndUpgrade`, so a REPACK of something
+  already held is re-fetched.
+- **Sonarr has no size cap on any 2160p quality** (`max = None`), where Radarr
+  caps Bluray-2160p at 280 MB/min. This is why TV grew to 620 GB unchecked.
+- NZBGet's remote path mapping is broken — Radarr and Sonarr both report
+  `/data/downloads/complete/Movies` and `/Series` do not exist in the
+  container. Usenet imports would fail; torrents are unaffected.
+
+### When the disk fills
+
+Everything stops in a way that does not announce itself. Radarr logs
+`FreeSpaceSpecification: Not enough free space (0) to import` and keeps
+accepting requests it cannot act on, so Seerr looks healthy while nothing
+downloads. Completed downloads sit unimported.
+
+Recovery is not automatic for back-catalogue titles: RSS only carries new
+uploads, so a search that failed while full will not retry on its own.
+
+```bash
+scripts/reclaim.py --apply
+docker compose restart qbittorrent
+```
+
+then re-search everything that is monitored, available and has no file —
+`POST /api/v3/command {"name": "MoviesSearch", "movieIds": [...]}`.
 
 ## 19. Maintenance
 
