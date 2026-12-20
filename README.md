@@ -231,6 +231,27 @@ Worst case is therefore about 15 minutes from Plex to deleted, and that window
 is also the only undo: take the title back out of the collection before the
 handler runs and nothing happens to it.
 
+### Where you can actually do this
+
+`Add to Collection` is a Plex **web/desktop** feature. The Plex apps on Apple
+TV, iOS and Android mostly do not offer it, so the Plex-side flow is a
+desktop-browser one in practice.
+
+From a phone, use Maintainerr's own UI instead — it is a web page, so it works
+in a phone browser:
+
+```
+http://10.0.0.22:6246  ->  Overview  ->  Select items  ->  Add to collection
+```
+
+Same collections, same deletion, no dependency on what the Plex client exposes.
+
+Plex also **hides empty collections**, so `Remove from Server` is invisible
+until something is in it. Do not work around that by creating a collection of
+the same name in Plex: Maintainerr links by stored id, not by name, so a
+same-named collection you make yourself is wired to nothing and will silently
+never delete anything. See `DECISIONS.md`.
+
 Do not delete the title in Plex first. Adding it to the collection **is** the
 delete, and Maintainerr clears it out of Plex as part of the job. Deleting it
 by hand first leaves nothing to add, and puts you back to a missing file that
