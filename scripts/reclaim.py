@@ -3,7 +3,8 @@
 Delete completed downloads that no longer belong to anything.
 
 A file with one hardlink is referenced by nothing else on disk, so deleting it
-frees real space. A file with two or more is shared with the library and
+frees real space. To keep one instead of deleting it, hardlink it into misc/
+with misc-sort.py first -- it then has two links and this script skips it. A file with two or more is shared with the library and
 deleting it frees nothing -- the library copy keeps the data alive.
 
 Two things make this less obvious than it sounds:
@@ -13,7 +14,9 @@ Two things make this less obvious than it sounds:
    Sonarr what is currently in their queues and refuses to touch those paths.
    (Learned the hard way: deleting two of them left Radarr stuck on
    "qBittorrent is reporting missing files" until the queue entries were
-   cleared and the movies re-searched.)
+   cleared and the movies re-searched.) The queue check covers Lidarr too,
+   which speaks /api/v1 where the others speak v3 -- query the wrong version
+   and you get a 404 that reads exactly like an empty queue.
 
 2. qBittorrent holds the files it seeds open, so the kernel will not release
    the space on unlink. Deleting 208 GB freed only 186 GB until qBittorrent was
@@ -23,45 +26,16 @@ Two things make this less obvious than it sounds:
     reclaim.py --apply     delete it
 """
 
-import json
 import os
-import re
 import sys
 import time
-import urllib.request
 from pathlib import Path
 
-ARR_DIR = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from arrlib import queued_paths, is_queued          # noqa: E402
+
 ROOT = Path("/data/content/downloads/complete")
 RECENT = 2 * 3600          # leave anything touched this recently alone
-APPS = {"radarr": 7878, "sonarr": 8989}
-
-
-def queued_paths():
-    """Download-client paths the *arr apps are still working on. Never delete these."""
-    paths = set()
-    for app, port in APPS.items():
-        cfg = ARR_DIR / "config" / app / "config.xml"
-        try:
-            key = re.search(r"<ApiKey>([^<]+)</ApiKey>", cfg.read_text()).group(1)
-            req = urllib.request.Request(
-                f"http://{os.environ.get('LAN_IP', '10.0.0.22')}:{port}/api/v3/queue?pageSize=200",
-                headers={"X-Api-Key": key})
-            with urllib.request.urlopen(req, timeout=20) as r:
-                data = json.load(r)
-        except Exception as e:
-            sys.exit(f"reclaim: cannot read {app}'s queue ({e}) -- refusing to delete anything")
-        for rec in data.get("records", []):
-            for field in ("outputPath", "downloadId", "title"):
-                v = rec.get(field)
-                if isinstance(v, str) and v:
-                    paths.add(v)
-    return paths
-
-
-def protected(p, queued):
-    s = str(p)
-    return any(q in s or s in q or p.name in q for q in queued)
 
 
 def main():
@@ -77,7 +51,7 @@ def main():
         if st.st_nlink > 1:
             shared += 1
             continue
-        if st.st_mtime > time.time() - RECENT or protected(p, queued):
+        if st.st_mtime > time.time() - RECENT or is_queued(p, queued):
             held_back += 1
             continue
         victims.append((st.st_size, p))

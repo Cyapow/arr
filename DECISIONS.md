@@ -255,6 +255,21 @@ v0.3.0, which is how qui got written off as an early v0.x project. Asking for
 announced v1.36.1. When a registry tag list sets the version expectation, page
 it fully, and prefer what the application reports about itself.
 
+### Lidarr speaks /api/v1, the others /api/v3
+
+`reclaim.py` guarded itself by reading the *arr queues, so it would never
+delete a download awaiting import. It only asked Radarr and Sonarr. Querying
+Lidarr the same way returns **404**, which parses as an empty queue rather than
+an error — so a Lidarr download sitting at links == 1 would have been read as an
+orphan and deleted, exactly the failure the queue check existed to prevent.
+
+Never triggered only because the music library is empty.
+
+Both scripts now share `scripts/arrlib.py`, which records the API version per
+app and **exits** rather than returning a partial answer if any queue cannot be
+read. A guard that silently covers two apps out of three is worse than no
+guard, because it reads as safe.
+
 ### A stale ghcr.io credential looks exactly like a private registry
 
 `docker pull ghcr.io/autobrr/qui` failed with `error from registry: denied` on

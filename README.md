@@ -165,6 +165,26 @@ releases down so English-first releases win. Not yet done.
 **The PS5 Plex app cannot direct play HEVC**, so every 4K title transcodes on it.
 Nothing to fix server-side — it's the app. An Apple TV direct plays them all.
 
+## Downloads nothing claimed
+
+```bash
+scripts/misc-sort.py           # show what no *arr app ever imported
+scripts/misc-sort.py --apply   # collect it into /data/content/misc
+```
+
+A download that imported cleanly is hardlinked into the library, so it has two
+or more links. One that was never categorised keeps exactly one and sits
+forgotten in `downloads/complete`. This gives those a second home under
+`misc/`, findable by hand.
+
+It **hardlinks**, it does not move: moving breaks the torrent, a hardlink costs
+nothing, and when qBittorrent later removes the torrent at the inactivity limit
+the misc link keeps the data alive. It also means `reclaim.py` then sees two
+links and leaves the file alone — keeping something is the way to protect it
+from cleanup.
+
+`misc/` is deliberately **not** a Plex library.
+
 ## Reclaiming disk
 
 ```bash
@@ -173,9 +193,10 @@ scripts/reclaim.py --apply     # delete it
 docker compose restart qbittorrent   # release the freed space
 ```
 
-Deletes completed downloads that nothing else references. It skips anything in
-the Radarr/Sonarr queues — a finished-but-not-yet-imported download looks
-identical to an orphan and deleting it strands the import.
+Deletes completed downloads that nothing else references. It skips anything in the
+Radarr, Sonarr **or Lidarr** queues — a finished-but-not-yet-imported download
+looks identical to an orphan, and deleting it strands the import. To keep
+something instead, hardlink it into `misc/` first with `misc-sort.py`.
 
 The restart is not optional: qBittorrent holds seeded files open, so the kernel
 will not release the space until it lets go.

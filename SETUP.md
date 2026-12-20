@@ -541,6 +541,20 @@ find /data/content/movies -name '*.mkv' -printf '%n %p\n' | head    # want 2, no
 ./vpn-check.sh
 ```
 
+## 16. Housekeeping
+
+```bash
+scripts/misc-sort.py --apply   # collect unclaimed downloads into misc/
+scripts/reclaim.py --apply     # delete downloads nothing references
+docker compose restart qbittorrent   # release the freed space
+```
+
+`misc/` holds hardlinks to downloads no *arr app imported — findable by hand,
+costing no disk, still seeding. Not a Plex library.
+
+Both scripts read the Radarr, Sonarr and Lidarr queues first and refuse to act
+if any is unreachable. Lidarr is `/api/v1` where the others are `/api/v3`.
+
 ## 16. Maintenance
 
 ```bash
