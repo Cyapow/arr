@@ -295,6 +295,22 @@ list while nine other members were processed.
 Do not remove the anchor, and do not remove its exclusion. If you do, it is
 deleted on the next handler run like anything else.
 
+### Hiding it from the library
+
+The anchor makes the collection visible, which is the point — but it then sits
+in the library view next to real collections. Plex's per-collection
+**Collection Mode** hides it while leaving its items visible:
+
+```bash
+# -1 library default · 0 hide collection · 1 hide items · 2 show both
+curl -X PUT "http://10.0.0.22:32400/library/metadata/<ratingKey>/prefs?collectionMode=0"      -H "X-Plex-Token: $PLEX_TOKEN"
+```
+
+Set to `0` on all three. Note the endpoint: the section-level
+`PUT /library/sections/{id}/all?type=18&collectionMode=0` returns success and
+changes nothing — it has to be the collection's own `/prefs`, and a `GET` on
+that path 404s even though `PUT` works.
+
 ### Why it is built this way
 
 Three things had to be discovered by testing, none of them obvious:
