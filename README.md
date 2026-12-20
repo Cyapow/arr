@@ -223,12 +223,28 @@ put there. `deleteAfterDays` is `0`, so an item is eligible at the next handler
 run rather than after a waiting period.
 
 ```
-rules handler      */15 * * * *    notices what you added in Plex
-collection handler */30 * * * *    acts on it
+rules handler      */5  * * * *    notices what you added in Plex
+collection handler */10 * * * *    acts on it
 ```
 
-Worst case is therefore about 45 minutes from Plex to deleted. There is no undo
-after that.
+Worst case is therefore about 15 minutes from Plex to deleted, and that window
+is also the only undo: take the title back out of the collection before the
+handler runs and nothing happens to it.
+
+Do not delete the title in Plex first. Adding it to the collection **is** the
+delete, and Maintainerr clears it out of Plex as part of the job. Deleting it
+by hand first leaves nothing to add, and puts you back to a missing file that
+Radarr has to notice on its own.
+
+Impatient? Skip both schedules:
+
+```bash
+scripts/purge-now.py           # import from Plex, list what is queued
+scripts/purge-now.py --apply   # delete it now
+```
+
+It runs the rules, waits for them to finish, then starts the collection
+handler. The dry run is the last look you get at the list.
 
 ### Why it is built this way
 

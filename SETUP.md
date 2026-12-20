@@ -567,9 +567,11 @@ Already configured, as recorded in `DECISIONS.md`. To rebuild from scratch:
 Schedules are tightened from the defaults so this behaves like a button:
 
 ```
-rules handler      */15 * * * *
-collection handler */30 * * * *
+rules handler      */5  * * * *
+collection handler */10 * * * *
 ```
+
+`scripts/purge-now.py --apply` runs both immediately rather than waiting.
 
 Telemetry is off in the settings and forced off by `TELEMETRY: "off"` in the
 compose file.
