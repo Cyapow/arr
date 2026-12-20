@@ -58,13 +58,21 @@ def wait_for_rules(limit=180):
 
 
 def members():
+    """Every collection member, flagged with whether an exclusion protects it.
+
+    An excluded item stays a member and stays visible in Plex, but the handler
+    drops it. Listing it as "would delete" would be a lie, and the whole point
+    of the dry run is that the list can be trusted.
+    """
     out = []
     for c in json.loads(call("/api/collections")):
+        excluded = {e["mediaServerId"]
+                    for e in json.loads(call(f"/api/collections/exclusions/{c['id']}/content/1"))["items"]}
         page = json.loads(call(f"/api/collections/media/{c['id']}/content/1"))
         for it in page["items"]:
             title = (it.get("mediaData") or {}).get("title", "?")
             size = it.get("sizeBytes") or 0
-            out.append((c, title, size))
+            out.append((c, title, size, it["mediaServerId"] in excluded))
     return out
 
 
@@ -81,18 +89,26 @@ def main():
         print("  nothing in the Remove from Server collections")
         return
 
-    for c, title, size in queued:
+    doomed = [q for q in queued if not q[3]]
+    safe = [q for q in queued if q[3]]
+    for c, title, size, _ in doomed:
         print(f"  {'DELETING' if apply else 'would delete'}  {size/1e9:6.2f} GB  "
               f"{title}   (library {c['libraryId']})")
-    total = sum(q[2] for q in queued) / 1e9
+    for c, title, size, _ in safe:
+        print(f"  protected (excluded)  {size/1e9:6.2f} GB  {title}")
+    total = sum(q[2] for q in doomed) / 1e9
+
+    if not doomed:
+        print("\n  nothing due -- every member is excluded")
+        return
 
     if not apply:
-        print(f"\n  {len(queued)} items, {total:.1f} GB. Re-run with --apply to delete them.")
+        print(f"\n  {len(doomed)} items, {total:.1f} GB. Re-run with --apply to delete them.")
         print("  To cancel one, remove it from the collection in Plex.")
         return
 
     call("/api/collections/handle", {}, "POST")
-    print(f"\n  handler started on {len(queued)} items, {total:.1f} GB")
+    print(f"\n  handler started on {len(doomed)} items, {total:.1f} GB")
     print("  It is fire and forget -- watch Maintainerr's logs for the outcome:")
     print("      docker logs -f maintainerr")
 

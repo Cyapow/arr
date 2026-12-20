@@ -265,7 +265,35 @@ scripts/purge-now.py --apply   # delete it now
 ```
 
 It runs the rules, waits for them to finish, then starts the collection
-handler. The dry run is the last look you get at the list.
+handler. The dry run is the last look you get at the list, and it marks
+excluded members as `protected` rather than pretending they are due.
+
+The same two steps by hand, in Maintainerr's UI, in this order:
+
+```
+Rules page       ->  Run Rules           imports what you added in Plex
+Collections page ->  Handle Collections  runs the action on what is due
+```
+
+`Handle Collections` on its own will not pick up something you just added in
+Plex — it acts on current members, it does not go looking. `Run Rules` never
+deletes anything, so it is always safe to press.
+
+**Maintainerr has no authentication.** Anything that can reach
+`http://10.0.0.22:6246` gets a one-click button that deletes media from Plex,
+Radarr/Sonarr and Seerr. It is bound to the LAN address only — do not proxy or
+port-forward it.
+
+### The anchor
+
+Each collection holds one permanent title, protected by a Maintainerr
+exclusion. Without it the collection empties itself, Plex hides empty
+collections, and there is nothing left to add titles to. The exclusion has been
+tested against a live armed handler run: the anchor was absent from the delete
+list while nine other members were processed.
+
+Do not remove the anchor, and do not remove its exclusion. If you do, it is
+deleted on the next handler run like anything else.
 
 ### Why it is built this way
 
