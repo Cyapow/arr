@@ -601,3 +601,47 @@ directly: stored `1135` stayed `1135` after the collection was recreated as
 This matters because Plex hides empty collections. A collection that empties
 itself is therefore invisible in Plex, and recreating it by typing the name
 produces a second collection that looks right and is wired to nothing.
+
+## Three downloads of one film is the profile working, not a fault
+
+I Play Rocky was grabbed three times. The indexer's own publish times settle
+what happened:
+
+```
+03:40:02  WEBDL-1080p  playWEB   grabbed 03:58, 18 min old
+04:04:24  WEBDL-2160p  CHORTLE   grabbed 04:28, 24 min old
+12:45:49  WEBDL-2160p  Kitsune   grabbed 13:03 next day, a REPACK
+```
+
+The 4K was published **24 minutes after** the 1080p. Nothing better existed
+when Radarr grabbed, so it took the best available and upgraded as soon as the
+4K appeared. All three came in by `releaseSource: Rss` — Radarr reacting to new
+uploads, not searching.
+
+Three settings drive this, and all three are deliberately left alone:
+
+- **`torrentDelay = 0`** on both apps. Radarr grabs the instant a match appears,
+  so for a new release it will often take a 1080p minutes before the 4K is
+  posted. A delay of 60–120 minutes would collapse that into a single 4K grab;
+  the cost is new releases landing hours later. `bypassIfHighestQuality` is
+  already `true`, so a Bluray-2160p would never wait.
+- **`cutoff = Bluray-2160p`** on `4K + 1080p fallback`, with
+  `upgradeAllowed = true`. Nothing short of a 4K Blu-ray ever satisfies it, so
+  34 of 90 films stay under active upgrade search — including 18 already in
+  4K WEB-DL. This is the churn. A cutoff of `WEB 2160p` would stop it without
+  affecting 1080p→4K upgrades, since a 1080p file is below either cutoff.
+- **`downloadPropersAndRepacks = preferAndUpgrade`**. A REPACK of something
+  already held is re-fetched. That was the third download.
+
+The allowed list is correct and needs no change: ordered worst to best, Radarr
+takes the best that exists and falls back to 1080p when no 4K is published.
+"Always 4K, 1080p if there isn't one" is already the behaviour.
+
+One ordering wart worth knowing: `Remux-1080p` ranks **below** `HDTV-2160p`, so
+a near-lossless disc rip can be replaced by a broadcast 4K capture purely on
+resolution. Twelve 20–31 GB remuxes are exposed to that.
+
+Left over from this: an 18.15 GB `I.Play.Rocky...CHORTLE` download wedged in the
+Radarr queue as `importBlocked` — *"Not a quality revision upgrade for existing
+movie file(s)"*. It lost to the REPACK, can never import, and will not clear
+itself.
