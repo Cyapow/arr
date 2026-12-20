@@ -185,6 +185,34 @@ from cleanup.
 
 `misc/` is deliberately **not** a Plex library.
 
+## Keeping the watchlist from re-requesting
+
+```bash
+scripts/watchlist-prune.py             # show what is already in the library
+scripts/watchlist-prune.py --apply     # take it off the Plex watchlist
+```
+
+Seerr's `plex-watchlist-sync` runs **every three minutes** and re-requests
+anything on the watchlist it cannot find in Radarr/Sonarr. A watchlist entry
+that is never cleared is therefore a standing order, not a wish:
+
+```
+delete the film  ->  availability-sync (05:00) notices it is gone
+                 ->  watchlist-sync sees an unmet watchlist entry
+                 ->  Seerr requests it again, within three minutes
+```
+
+That is why deleted titles come back. Clearing the entry once the download has
+landed closes the loop, and keeps the watchlist meaning *still want* rather
+than becoming a list of things already on the shelf.
+
+A film clears when Radarr has a file. A series clears when Sonarr has every
+episode that has **aired**, so a caught-up continuing show comes off the list
+while one still waiting on its first episodes stays on.
+
+Only the owner's watchlist — that is the token the server holds. Managed users
+each keep their own, which this cannot see.
+
 ## Reclaiming disk
 
 ```bash

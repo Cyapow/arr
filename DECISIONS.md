@@ -451,3 +451,50 @@ both.
 **Metadata ids in folder names** — `{imdb-…}` / `{tvdb-…}` are what guarantee
 Plex never mismatches a remake. The previous `{Series Title}` folder format had
 no year and genuinely collides.
+
+## The Plex watchlist is a standing order, not a wish list
+
+Deleting a title made it come back within minutes, and the obvious suspects
+were all innocent: there are no Radarr or Sonarr import lists configured, and
+Radarr's **"Add List Exclusion" does not help here** — exclusions block import
+lists, while Seerr adds through the Radarr API directly and bypasses them.
+
+The real path, read out of `config/seerr/settings.json` and its database:
+
+```
+jobs.plex-watchlist-sync   0 */3 * * * *     every three minutes
+jobs.availability-sync     0 0 5 * * *       daily at 05:00
+user_settings              watchlistSyncMovies=1, watchlistSyncTv=1
+```
+
+So: delete the file → `availability-sync` notices the media is gone and drops
+Seerr's record → `plex-watchlist-sync` sees a watchlist entry with no matching
+media → requests it again. The watchlist entry is the thing that re-arms it,
+and nothing in the stack ever cleared one. 18 of the 19 entries on the list had
+already been downloaded.
+
+Seerr cannot do this itself — there is no `removeFromWatchlist` anywhere in its
+build. Plex's own auto-removal fires on *watched*, not on *available*. Hence
+`scripts/watchlist-prune.py`, against `discover.provider.plex.tv`:
+
+| | |
+|---|---|
+| list | `GET /library/sections/watchlist/all` |
+| external ids | `GET /library/metadata/{ratingKey}?includeGuids=1` |
+| remove | `PUT /actions/removeFromWatchlist?ratingKey=…` |
+
+Two things that cost time:
+
+- **`metadata.provider.plex.tv` answers 404 for the watchlist.** It lives on
+  `discover.provider.plex.tv`. The error (`Section 'watchlist' not found!`)
+  reads like an account problem rather than a wrong host.
+- **`?includeFields=title,type,year` strips `ratingKey`**, which then makes
+  every metadata lookup 404. Ask for fewer fields and you lose the identifier
+  you need to act on the item.
+
+A series clears only when Sonarr holds every **aired** episode, not every
+episode: otherwise no continuing show would ever come off the list.
+
+It prunes the owner's watchlist only — the token in `Preferences.xml`. Managed
+users each have their own, invisible from the server, so a kids account can
+still re-request on its own.

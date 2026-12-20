@@ -516,7 +516,7 @@ credentials.
 Pinned and excluded from Watchtower: the image cannot be re-pulled unattended
 while the stale ghcr.io credential below exists.
 
-## 13. Unpackerr
+## 15. Unpackerr
 
 Fill the API keys in `.env` (each app → Settings → General), then:
 
@@ -527,7 +527,7 @@ docker logs unpackerr 2>&1 | tail -25
 
 Each of Radarr, Sonarr and Lidarr should report a config count of 1 and no 401.
 
-## 15. Verify end to end
+## 16. Verify end to end
 
 1. Seerr → request a well-seeded older film
 2. Radarr → Activity → Queue shows the grab within a minute or two
@@ -541,7 +541,7 @@ find /data/content/movies -name '*.mkv' -printf '%n %p\n' | head    # want 2, no
 ./vpn-check.sh
 ```
 
-## 16. Housekeeping
+## 17. Housekeeping
 
 ```bash
 scripts/misc-sort.py --apply   # collect unclaimed downloads into misc/
@@ -555,7 +555,18 @@ costing no disk, still seeding. Not a Plex library.
 Both scripts read the Radarr, Sonarr and Lidarr queues first and refuse to act
 if any is unreachable. Lidarr is `/api/v1` where the others are `/api/v3`.
 
-## 16. Maintenance
+```bash
+scripts/watchlist-prune.py --apply   # drop watchlist entries already in the library
+```
+
+Seerr's `plex-watchlist-sync` runs every three minutes and re-requests anything
+on the watchlist it cannot find in Radarr/Sonarr, so an uncleared entry is a
+standing order — delete a title and it is back within three minutes. This takes
+entries off once the download has landed. Films clear when Radarr has a file,
+series when Sonarr has every aired episode. Owner's watchlist only; managed
+users keep their own and the server cannot see them.
+
+## 18. Maintenance
 
 ```bash
 ./update.sh      # gluetun + the 8 sharing its namespace
