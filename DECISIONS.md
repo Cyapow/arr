@@ -567,3 +567,37 @@ well, which overrides the stored value whatever it says.
 
 Kids TV has no collection: the library is empty, and a custom collection cannot
 be created without a title to seed it with. Add one when that library has content.
+
+## Maintainerr masks secrets in `GET /api/settings`, so read-modify-write destroys them
+
+Changing the job schedules by reading the settings, editing two fields and
+posting the object back silently replaced the Plex token and the Seerr API key
+with their masks:
+
+```
+stored token length: 9   (zUT...ttZ)
+real token length:  20
+stored seerr key:    9   real: 68
+```
+
+The next call failed with `Invalid API key`, and `GET /api/media-server/libraries`
+returned `[]`, which in turn made `POST /api/rules` fail with
+`502 No libraries could be read from the media server`. Nothing in the response
+to the write said anything had been lost — it answered `Success`.
+
+Secrets must be restored through their own routes, which take the real value:
+`POST /api/settings/plex/token` and `POST /api/settings/seerr`. Never echo
+`plex_auth_token` or `seerr_api_key` back from a `GET`. The Radarr and Sonarr
+routes return real keys and are safe to round-trip.
+
+## The Plex collection link is by id, not by name
+
+Deleting the Plex collection and making a new one with the same name does
+**not** re-link it. Maintainerr kept the stored `mediaServerId` of a collection
+that no longer existed, imported nothing, and reported no error. Tested
+directly: stored `1135` stayed `1135` after the collection was recreated as
+`1139`, with the rule group disarmed throughout.
+
+This matters because Plex hides empty collections. A collection that empties
+itself is therefore invisible in Plex, and recreating it by typing the name
+produces a second collection that looks right and is wired to nothing.
