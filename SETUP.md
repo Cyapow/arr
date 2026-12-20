@@ -541,7 +541,40 @@ find /data/content/movies -name '*.mkv' -printf '%n %p\n' | head    # want 2, no
 ./vpn-check.sh
 ```
 
-## 17. Housekeeping
+## 17. Maintainerr — http://10.0.0.22:6246
+
+Rule-based cleanup across Plex, Radarr/Sonarr and Seerr, and the closest thing
+to a delete button inside Plex.
+
+Already configured, as recorded in `DECISIONS.md`. To rebuild from scratch:
+
+1. Settings → store the Plex token **before** saving the Plex server block;
+   Maintainerr refuses the server settings otherwise
+   (`Authenticate with Plex before saving Plex server settings.`).
+   Plex is on the host netns, so the hostname is the LAN IP, not a container name.
+2. Radarr `http://gluetun:7878`, Sonarr `http://gluetun:8989`, Seerr
+   `http://seerr:5055` — all three sit behind gluetun's namespace or the bridge.
+3. For each library with content, create the Plex collection first by adding
+   one title to a new collection named `Remove from Server`.
+4. Create a rule group per library with **no rules**, `Custom collection` on,
+   custom collection name `Remove from Server`, action `Delete`,
+   `Take action after days` 0, and `forceSeerr` on.
+5. Run the rules once. The seed title is removed automatically, because
+   Maintainerr pushes its own (empty) membership out to the collection.
+6. Only then set the action to `Delete`. Anything sitting in an armed
+   collection is deleted at the next handler run.
+
+Schedules are tightened from the defaults so this behaves like a button:
+
+```
+rules handler      */15 * * * *
+collection handler */30 * * * *
+```
+
+Telemetry is off in the settings and forced off by `TELEMETRY: "off"` in the
+compose file.
+
+## 18. Housekeeping
 
 ```bash
 scripts/misc-sort.py --apply   # collect unclaimed downloads into misc/
@@ -566,7 +599,7 @@ entries off once the download has landed. Films clear when Radarr has a file,
 series when Sonarr has every aired episode. Owner's watchlist only; managed
 users keep their own and the server cannot see them.
 
-## 18. Maintenance
+## 19. Maintenance
 
 ```bash
 ./update.sh      # gluetun + the 8 sharing its namespace

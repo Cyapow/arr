@@ -70,6 +70,7 @@ tunnel reaches them at the hostname `gluetun`.
 | Seerr | http://10.0.0.22:5055 | no |
 | arr-dashboard | http://10.0.0.22:3000 | no |
 | qui (qBittorrent UI) | http://10.0.0.22:7476 | no |
+| Maintainerr | http://10.0.0.22:6246 | no |
 | Dozzle (logs) | http://10.0.0.22:8888 | no |
 
 ## Storage
@@ -184,6 +185,70 @@ links and leaves the file alone — keeping something is the way to protect it
 from cleanup.
 
 `misc/` is deliberately **not** a Plex library.
+
+## Deleting a title from inside Plex
+
+Plex has had no plugin framework since 2018, so the delete cannot live in Plex's
+own UI. Maintainerr gets close: it watches a Plex collection and acts on
+whatever you put in it.
+
+**In Plex: open the title, Add to Collection, pick `Remove from Server`.**
+
+Within ~15 minutes Maintainerr imports it, and within ~30 more the collection
+handler deletes:
+
+| | |
+|---|---|
+| Radarr / Sonarr | `DELETE /movie/{id}?deleteFiles=true` — record, files and folder |
+| qBittorrent | the matching download |
+| Seerr | the request **and** the media record (`forceSeerr`) |
+
+Changed your mind? Take it back out of the collection before the handler runs.
+Removing ends membership only — no files are touched.
+
+One collection per library, because Plex collections cannot span libraries:
+
+```
+Films           lib 1   movie   plexId 1135
+Kids Movies     lib 8   movie   plexId 1137
+TV Programmes   lib 2   show    plexId 1138
+Kids TV                         none yet — the library is empty, and a custom
+                                collection cannot be created without one item
+```
+
+Each is a rule group with **no rules**, using Maintainerr's `Custom collection`
+option so Maintainerr links to the Plex collection rather than owning it.
+Nothing is ever added automatically; the collection only ever holds what you
+put there. `deleteAfterDays` is `0`, so an item is eligible at the next handler
+run rather than after a waiting period.
+
+```
+rules handler      */15 * * * *    notices what you added in Plex
+collection handler */30 * * * *    acts on it
+```
+
+Worst case is therefore about 45 minutes from Plex to deleted. There is no undo
+after that.
+
+### Why it is built this way
+
+Three things had to be discovered by testing, none of them obvious:
+
+- **A bare collection does not work.** Created through `POST /api/collections`
+  it has no `mediaServerId`, so nothing you do in Plex ever reaches it. It has
+  to be a rule group with `manualCollection: true`.
+- **The link is created, not adopted.** Make a collection in Plex with the
+  right name and Maintainerr ignores it — the rule group has to be created
+  while that Plex collection already exists, which means seeding it with one
+  item first.
+- **Order matters.** An item sitting in the collection *before* the rule group
+  is linked gets removed by the first sync, because Maintainerr pushes its own
+  membership outwards. An item added *after* linking is imported as a manual
+  member (`isManual: true`) and kept. That is the whole difference between the
+  feature working and silently doing nothing.
+
+Telemetry is off, both in the stored settings and by `TELEMETRY: "off"` in the
+compose file, which overrides the stored value whatever it says.
 
 ## Keeping the watchlist from re-requesting
 

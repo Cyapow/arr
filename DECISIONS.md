@@ -498,3 +498,72 @@ episode: otherwise no continuing show would ever come off the list.
 It prunes the owner's watchlist only — the token in `Preferences.xml`. Managed
 users each have their own, invisible from the server, so a kids account can
 still re-request on its own.
+
+## Radarr was not unmonitoring deleted films; Sonarr was
+
+```
+radarr  autoUnmonitorPreviouslyDownloadedMovies   = False
+sonarr  autoUnmonitorPreviouslyDownloadedEpisodes = True
+```
+
+Monitored means "Radarr's job is to have this". A monitored film whose file has
+gone is simply wanted, so the next search grabs it again. Sonarr had the
+equivalent setting on, which is exactly why deleted episodes stayed deleted and
+deleted films did not. Now on in both. It fires on rescan, so a deletion made
+by hand waits for the next disk scan; one made through Radarr/Sonarr or
+Maintainerr is immediate.
+
+## A delete button in Plex, via Maintainerr
+
+Plex has had no plugin framework since 2018, so there is nothing to write a
+plugin against. Maintainerr gets there another way: it owns the membership of a
+Plex collection, so adding a title to that collection from inside Plex is the
+trigger.
+
+Three findings, each of which took a test to establish, and any of which left
+the feature silently doing nothing:
+
+- **A collection created through `POST /api/collections` is useless here.** It
+  has no `mediaServerId`, so it is not associated with anything in Plex and no
+  amount of activity in Plex reaches it. It must be a rule group created
+  through `POST /api/rules` with `manualCollection: true` and a
+  `manualCollectionName` — the `Custom collection` option, which makes
+  Maintainerr link to a collection rather than own and delete one.
+- **Maintainerr will not adopt a collection that already exists in Plex.**
+  Creating `Remove from Server` in Plex by hand and then making the rule group
+  leaves `mediaServerId: null`. The Plex collection has to exist at the moment
+  the rule group is created, which means seeding it with one title first, and
+  `POST /api/rules` answers `500 Failed to create collection` if it does not.
+- **Order decides the outcome.** An item in the collection *before* the link
+  exists is removed by the first rule run, because the sync pushes Maintainerr's
+  membership outwards — the log says `Synced collection ... with media server`
+  either way. An item added *after* the link is imported as
+  `isManual: true, manualMembershipSource: "local"` and kept. Identical log
+  line, opposite result.
+
+A rule group with no rules never adds anything by itself, so the collection
+only ever holds what a person put there.
+
+Two near-misses while setting this up, both worth remembering:
+
+- Disarming a collection by `PUT /api/collections` with the body wrapped as
+  `{"collection": {...}}` fails validation — it takes the object bare. The
+  failure was visible only because the response was printed; a test then ran
+  against a live `Delete` action.
+- Creating the remaining rule groups seeded each collection with a real title,
+  and arming them immediately afterwards left Coraline and Cape Fear sitting in
+  armed delete collections with `deleteAfterDays: 0`. The handler runs every 30
+  minutes. Verify `GET /api/collections/media/count` is `0` before arming
+  anything.
+
+`deleteAfterDays: 0` means eligible at the next handler run, not instant, and
+the handler cron was tightened from 12 hours to 30 minutes so the whole path
+takes about 45 minutes rather than a day.
+
+Telemetry defaults to **on** and is not settable through `POST /api/settings`
+— that route silently keeps the old value. It needs `POST /api/settings/telemetry`
+with `{"enabled": false}`, and `TELEMETRY: "off"` is set in the compose file as
+well, which overrides the stored value whatever it says.
+
+Kids TV has no collection: the library is empty, and a custom collection cannot
+be created without a title to seed it with. Add one when that library has content.

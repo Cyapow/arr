@@ -325,6 +325,52 @@ services:
     labels:
       com.centurylinklabs.watchtower.enable: "false"
 
+  # ────────────────────────────────────────────────────────────────────
+  # Maintainerr — rule-based cleanup across Plex, Radarr/Sonarr and Seerr.
+  #
+  # Also the closest thing to a delete button inside Plex: it owns a Plex
+  # collection, and anything added to that collection from Plex itself is
+  # picked up on the next sync, marked MANUAL (so the rule processor leaves
+  # it alone) and deleted everywhere when the collection handler next runs.
+  #
+  # Bridge network: Radarr/Sonarr live in gluetun's namespace and are reached
+  # at gluetun:<port>, Seerr at seerr:5055, Plex on the host at ${LAN_IP}.
+  # /data/content is mounted only so leftover-folder cleanup can see the
+  # directories the *arr apps leave behind.
+  #
+  # Pinned and excluded from Watchtower, deliberately: this container deletes
+  # media. An unattended 04:00 upgrade of something holding that power, with
+  # a schema migration in it, is not a risk worth taking for convenience.
+  # ────────────────────────────────────────────────────────────────────
+  maintainerr:
+    image: ghcr.io/maintainerr/maintainerr:3.34.0
+    container_name: maintainerr
+    restart: unless-stopped
+    user: "${PUID}:${PGID}"
+    networks:
+      - arr
+    # DNS over UDP gets dropped while the link is saturated by downloads, and a
+    # single-attempt lookup then fails with EAI_AGAIN. Measured: 4/40 failures
+    # at one try, 0/20 at three. Two nameservers + retries.
+    dns:
+      - ${LAN_DNS}
+      - 1.1.1.1
+    dns_opt:
+      - timeout:2
+      - attempts:5
+    ports:
+      - "${LAN_IP}:6246:6246"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # Plex runs on the host netns
+    environment:
+      TZ: ${TZ}
+      TELEMETRY: "off"        # overrides the stored setting, which defaults to on
+    volumes:
+      - ./config/maintainerr:/opt/data        # settings, rules, collection state
+      - /data/content:/data/content           # leftover-folder cleanup only
+    labels:
+      com.centurylinklabs.watchtower.enable: "false"
+
   unpackerr:
     image: ghcr.io/unpackerr/unpackerr:latest
     container_name: unpackerr
@@ -366,7 +412,7 @@ services:
       - "${LAN_IP}:8888:8080"
     environment:
       TZ: ${TZ}
-      DOZZLE_FILTER: "name=gluetun|qbittorrent|nzbget|radarr|sonarr|lidarr|prowlarr|bazarr|flaresolverr|plex|seerr|arr-dashboard|qui|unpackerr|watchtower"
+      DOZZLE_FILTER: "name=gluetun|qbittorrent|nzbget|radarr|sonarr|lidarr|prowlarr|bazarr|flaresolverr|plex|seerr|arr-dashboard|qui|maintainerr|unpackerr|watchtower"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
 
